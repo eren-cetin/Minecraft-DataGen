@@ -1,0 +1,20 @@
+*.mp4
+*.tar
+**/__pycache__/
+
+# uv virtual environment
+/.venv/
+
+# Hydra per-job run dirs (resolved config + logs)
+/outputs/
+
+# Generated dataset output
+/webdataset/
+
+/logs/
+
+# Fetched by scripts/install_minerl.sh (jammy xrandr for LWJGL + GLX triage tools)
+/vendor/bin/
+/vendor/virtualgl/
+
+datasets

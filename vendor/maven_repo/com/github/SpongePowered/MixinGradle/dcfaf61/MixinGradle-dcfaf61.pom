@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.github.SpongePowered</groupId>
+  <artifactId>MixinGradle</artifactId>
+  <version>dcfaf61</version>
+  <packaging>jar</packaging>
+  <!-- Hand-written replacement for the jitpack-generated pom (jitpack no longer
+       serves this artifact). Dependencies mirror build.gradle at commit
+       dcfaf61de110fbce80e0e77a080d42baf7a4ee4b: guava 17.0 + asm-debug-all 5.0.3
+       (the latter is excluded by Malmo's buildscript anyway). -->
+  <dependencies>
+    <dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId><version>17.0</version><scope>compile</scope></dependency>
+    <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-debug-all</artifactId><version>5.0.3</version><scope>compile</scope></dependency>
+  </dependencies>
+</project>

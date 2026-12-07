@@ -1,0 +1,45 @@
+# Per-episode figures of a walk split into context and continuation: mc-render-views
+#   mc-render-views dataset=datasets/loopcraft-wds/manual context_frames=256
+# Needs shards collected with env.keep_world (the world is what gets rendered) and a GPU for
+# the voxel ray-march; no Minecraft.
+defaults:
+  - _self_
+
+dataset: ???            # shard directory (or a single train-*.tar). Required.
+out_dir: outputs/views
+n_samples: 0            # episodes to draw; 0 = all of them
+scene_dirs: false       # true: out_dir/scene_<NNN>/{orbit.png,topdown.svg}, numbered by
+                        # the episode's key. false: one flat directory, key in each name.
+
+# Frames 0..context_frames-1 are the context (near-black on the map, white in 3-D), the rest
+# the continuation (red in both). The continuation starts one frame early so the strokes join.
+context_frames: 256
+
+# The orbit figure: the world ray-marched from a fixed elevated viewpoint, walk drawn on it.
+px: 1024
+view:
+  azimuth: 45.0         # degrees around the walk; 45 is the three-quarter view
+  elevation: -55.0      # degrees below horizontal; steeper reads more like a map
+  distance: 0.0         # blocks from the look-at point; 0 = fit the walk plus frame_margin
+  fovy: 70.0
+frame_margin: 8         # blocks around the walk the camera frames at distance 0
+line_width: 1.5         # trail stroke in pixels, so it does not scale with px
+vegetation: true        # real cross geometry for flowers and grass; ~2x the render time
+sky: false              # the episode's own sky (sun, clouds, fog) instead of flat blue
+
+# The world box loaded around the walk, in blocks -- wider than the map so the view has
+# terrain to the horizon; below/above bracket the ground and the canopy.
+margin: 24
+below: 14
+above: 30
+
+# Top-down figure knobs, mirroring configs/render_topdown_svg.yaml.
+topdown_cell: 10
+map_margin: 10          # blocks of context around the walk on the map
+topdown_line_width: 0.3 # trajectory stroke width, in blocks
+
+hydra:
+  run:
+    dir: ${out_dir}
+  job:
+    chdir: false

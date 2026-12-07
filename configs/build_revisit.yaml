@@ -1,0 +1,77 @@
+# Revisit-heavy training episodes (flat layout): walk | spin | back | spin | out.
+#   .venv/bin/python -m minecraft_datagen.cli.build_revisit n_samples=4
+# Needs java 8 and a display (wrap in xvfb-run -a, or use scripts/run_headless.sh).
+#
+# The agent walks out, turns, steers itself back along the walk, turns, and walks it out
+# again, glancing aside as it goes, so most frames revisit earlier positions. Every frame is
+# real physics from the walk's four actions. See rollout.revisit.
+
+# Frames: walk N | spin 9 | back M | spin 9 | out L. 61 + 9 + 111 + 9 + 111 = 301, the
+# training loader's window.
+n_walk: 61
+n_back: 111
+n_out: 111
+spin_sign: 0           # 0 = random per episode, -1 = left, +1 = right (the second spin undoes it)
+
+policy:
+  prob_forward: 0.9    # TECO collect.py defaults, as in build_retrieval
+  action_repeat: 5
+  max_consec_fwd: 50
+  turn_deg: 20.0
+
+# Waypoint steering for the back and out legs (control.steer.SteerPolicy).
+steer:
+  tol_deg: 10.0        # bearing error that turns instead of hopping (half the turn step)
+  reach: 1.0           # a waypoint is done inside this radius, in blocks
+  lookahead: 2         # aim past the nearest unreached waypoint so 20-deg steps cut corners
+  glance_every: 15     # frames between glances; 0 = none. More glances cost coverage: the
+                       # legs stand still while looking, and the budget is fixed
+  glance_turns: [2, 3] # turn ticks per side: 40-60 deg off the path, within the 130-deg field
+                       # of view so the walk's frames still cover it
+  glance_hold: 4       # frames held at the rotated heading -- the clean rotated views
+
+env:
+  resolution: 128
+  biomes: [6]          # swampland, comparable to the baselines
+  n_settle: 30
+  grid_radius: 0
+  canopy_up: 16
+  height_radius: 10
+  height_span: 8
+  include_depth: false # live metric depth (patched Malmo mod); only needed for the seen mask
+  keep_world: false
+
+# Training sets ship neither depth nor the seen mask (pose_raw.npy stays: it is small and it
+# is the ground truth). Eval sets in the retrieval layout carry them through build_retrieval.
+store_depth: false
+store_seen_mask: false
+visibility:
+  enabled: false       # {walk saw it} mask against the walk; needs env.include_depth and a GPU
+  abs_tol: 0.10
+  rel_tol: 0.02
+  chunk_elems: 16000000
+  device: null
+
+n_samples: 10
+samples_per_shard: 16
+base_seed: 200000      # disjoint from the retrieval configs' seeds
+
+jobs: 1
+num_workers: 1
+worker_id: 0
+overwrite: false
+verify: false
+
+max_retries: 8
+min_fwd_displacement: 4.0   # blocks the walk must get from its start (drops walks stuck
+                             # against a tree); lower than build_retrieval's 8 for a shorter walk
+min_coverage: 0.6      # share of walk positions the back and the out leg must pass within a
+                       # block of
+
+local_dir: outputs/data/revisit
+
+hydra:
+  run:
+    dir: ${local_dir}
+  job:
+    chdir: false

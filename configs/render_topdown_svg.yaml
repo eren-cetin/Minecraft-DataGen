@@ -1,0 +1,32 @@
+# Top-down SVG figures from a built retrieval dataset: mc-render-svg
+# Reads pose_raw and the surface raster from the shards (no env, no rollout).
+defaults:
+  - _self_
+
+dataset: ???          # shard directory (or a single train-*.tar). Required.
+out_dir: outputs/topdown_svg
+n_samples: 4
+
+cell_px: 10           # pixels per world block; a walk spans ~30-60 blocks
+legs: [fwd, bwd]      # trajectory legs to overlay; [] draws the map alone
+line_width: 0.3       # trajectory stroke width, in blocks
+terrain_opacity: 0.85 # fade the terrain slightly so the path reads over it
+legend: true          # key for the drawn legs, in a band under the map
+
+# Terrain from the world save (env.keep_world) when the shard carries one. Shards collected
+# with grid_radius 0 have no other map, and the save gives a better one anyway -- complete
+# rather than a band along the walk, and with every block variant named. Same crop as
+# mc-orbit-ui: the walk plus map_margin blocks of context.
+world: true
+map_margin: 10
+
+# First-person PoV: every Nth frame of each drawn leg is written as a PNG and marked on
+# the map where it was taken. 0 disables it (and the leg videos stay in the tar).
+frame_stride: 64
+frame_px: 256         # PNG side; frames are upscaled nearest-neighbour
+
+hydra:
+  run:
+    dir: ${out_dir}   # resolved config + log land beside the figures
+  job:
+    chdir: false      # keep cwd at the project root so relative paths resolve there

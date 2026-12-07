@@ -1,0 +1,91 @@
+# LoopCraft-aligned there-and-back retrieval builder:
+#   bash scripts/run_headless.sh -m minecraft_datagen.cli.build_retrieval --config-name build_retrieval_loopcraft n_samples=4
+# Needs java 8 and a display; run_headless.sh wraps both.
+
+# Same forward N | rotation K | reverse M structure as build_retrieval.yaml, with the
+# hyperparameters of the LoopCraft generator (external/loopcraft-datagen/source/{agent,worker,
+# env}.py). The world generator (env/spec.py) already matches LoopCraft's at fixedBiome 6, so
+# only the policy, the camera rate and the stored resolution differ from build_retrieval.yaml.
+n_forward: 128
+n_turn: 18             # 180 / turn_deg: a pure spin, no noop frames
+n_return: ${n_forward} # retrace the whole walk; must be <= n_forward
+
+policy:
+  kind: loopwalk       # LoopCraft bundle walk (control.policy); prob_forward /
+                       # max_consec_fwd belong to the `hop` policy and are left out
+  action_repeat: 9
+  turn_deg: 10.0       # yaw per turn frame; also the rotation leg's spin rate
+
+# Label the two action-less frames (forward frame 0 and the reverse leg's leading teleport)
+# forward (1), so with the pure-spin n_turn above one-hot channel 0 stays unused and dropping it
+# gives LoopCraft's 3-wide one-hot.
+init_action_id: 1
+
+env:
+  resolution: 512      # POV render size (LoopCraft native)
+  store_resolution: 256  # frames (PIL BOX) and depth (2x2 min) reduced at ingest, so the seen
+                       # mask matches the stored depth; must divide the render
+  biomes: [6]          # swampland, as in LoopCraft's env.py
+  n_settle: 30         # unrecorded warmup noops after reset (spawn drop, chunk load).
+                       # LoopCraft has no settle; kept for robustness.
+  grid_radius: 0       # no top-down block windows (they cost ~1.8x step time)
+  canopy_up: 16
+  height_radius: 10
+  height_span: 8
+  include_depth: true  # per-frame metric z-depth from this repo's patched Malmo mod (see
+                       # scripts/install_minerl.sh); ~33 MB/episode at 256px float16.
+  keep_world: false
+
+# Per-pixel "did the forward leg already see this surface?" mask, at the stored 256.
+visibility:
+  enabled: true
+  abs_tol: 0.10        # blocks
+  rel_tol: 0.02        # fraction of range, covering float16 depth quantisation far away
+  chunk_elems: 16000000
+  device: null         # null = cuda when available; the mask is O(n_forward * T * H * W),
+                       # so run this on a GPU node
+
+turn_jump: true        # hop during the spin, as every LoopCraft turn action does (jump=1)
+turn_sign: 0           # 0 = random per episode, -1 = left, +1 = right
+frame_lag: 1           # command->render delay of the teleport replay, in ticks (mc-probe-env
+                       # measures it)
+
+n_samples: 10
+samples_per_shard: 8     # an episode is ~54 MB at n_forward 128 with depth and seen mask
+base_seed: 7000          # episode i seeds the policy stream with base_seed + i; disjoint
+                         # from build_retrieval.yaml's seeds
+
+# Video storage per leg, mirroring convert_teco: "mp4" = H.264-encode the frames
+# (~compact, loader decodes), "npy" = raw uint8 at image_hw (zero-decode reads).
+image_format: mp4
+image_hw: null           # npy mode only: stored RGB resolution; null = native. The 512->256
+                         # reduction is env.store_resolution above, not this.
+store_depth: false       # the seen mask still needs env.include_depth to be computed, but
+                         # the raw depth planes are not shipped
+video_crf: 23            # libx264 default, as in LoopCraft's video.py, so eval videos carry
+                         # the same compression as the training data
+
+# Parallel, resumable local generation: any worker can build any shard, present shards are
+# skipped on rerun. Each pool process owns one long-lived Minecraft instance (~2 GB RAM,
+# ~2 min first launch), so jobs is bounded by memory, not CPUs.
+jobs: 1            # worker processes in the in-process pool
+num_workers: 1     # total workers across a SLURM array
+worker_id: 0       # this worker's index in [0, num_workers)
+overwrite: false   # rebuild shards even if their .tar already exists
+verify: false      # on resume, re-open present shards and check sample counts
+
+# Episodes are re-rolled with a bumped seed offset when the rollout dies early (mob/fall
+# damage), the mean retrace error exceeds max_retrace_err in blocks (the max is capped at 4x
+# it), or the forward leg never gets min_fwd_displacement blocks from its start.
+max_retries: 8
+max_retrace_err: 0.5
+min_fwd_displacement: 3.0   # lower than build_retrieval.yaml's 8.0: LoopCraft walks over 128
+                            # frames often cover less ground; rejects about one walk in twenty
+
+local_dir: datasets/loopcraft-wds/retrieval/${n_forward}x256x256
+
+hydra:
+  run:
+    dir: ${local_dir}   # shards + dataset.json + hydra log land here
+  job:
+    chdir: false        # keep cwd at the project root so local_dir resolves there

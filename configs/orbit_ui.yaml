@@ -1,0 +1,51 @@
+# mc-orbit-ui: fly a free camera over the world an episode ran in.
+#
+# Needs shards collected with env.keep_world=true -- the world save is what makes an
+# episode re-renderable offline, and a shard without one cannot be opened here.
+defaults:
+  - _self_
+
+# Shard directory (or a single train-*.tar). Can also be set from the sidebar.
+dataset: ""
+out_dir: outputs/orbit_figures
+
+host: 127.0.0.1
+# Not 8000: mc-ui owns that, and this is its own process.
+port: 8001
+
+# Interactive renders; figures are written at figure_px. max_px bounds both, since a
+# careless request would otherwise allocate a ray per pixel on the GPU.
+view_px: 640
+figure_px: 1024
+max_px: 1600
+jpeg_quality: 85
+
+# The world box loaded around the walk, in blocks. Wider margins show more context and
+# cost more voxels; below/above bracket the terrain and its canopy.
+margin: 24
+below: 14
+above: 30
+
+list_limit: 200
+
+# Top-down figure knobs, mirroring configs/render_topdown_svg.yaml.
+topdown_cell: 10
+# Blocks of context around the walk on the top-down map. The loaded world box is
+# deliberately wider (see margin) so the camera can fly out; the map does not need to be.
+map_margin: 10
+topdown_line_width: 0.3
+
+# Apex-to-rim distance of a pinned camera's frustum, in blocks. Small because the agent sees
+# 130 degrees: the rim is 2 * tan(65) = 4.3 times this across.
+frustum_size: 0.45
+# Overlay stroke in pixels, so a figure saved at figure_px draws the same weight as the preview.
+line_width: 1.5
+
+hydra:
+  run:
+    dir: ${out_dir}
+  # A long-running server has no use for a .hydra dir per launch.
+  output_subdir: null
+  job:
+    # Stay in the launch directory so dataset/out_dir resolve against it.
+    chdir: false

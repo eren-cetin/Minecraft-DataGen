@@ -1,0 +1,35 @@
+# Convert the raw LoopCraft Minecraft dataset (charatan/loopcraft) to sharded WebDataset.
+# Entry: python -m minecraft_datagen.cli.convert_loopcraft
+#   python -m minecraft_datagen.cli.convert_loopcraft inputs='[/path/loopcraft/train_videos]' output_dir=out/train jobs=16
+
+inputs: ???              # list of raw dirs (<dir>/<chunk>/<episode>.{mp4,npy}). Required.
+output_dir: ???          # output dataset dir (shard-%06d.tar + dataset.json). Required.
+
+# Video storage: "mp4" stores the original H.264 bytes verbatim (native 256x256,
+# ~3.7 MB/episode, ~740 GB for the 200k episodes; decode in the loader) -- image_hw is
+# ignored. "npy" stores decompressed uint8 frames at image_hw; at 256x256 that is ~200 MB
+# per episode, so only use it with a small image_hw.
+image_format: mp4
+image_hw: [128, 128]     # npy mode only: stored RGB resolution (LANCZOS resize); null = native
+samples_per_shard: 512   # episodes per shard-%06d.tar: ~1.9 GB in mp4 mode -- large sequential
+                         # files suit Lustre (fewer MDS ops) while 200k eps still give ~391
+                         # shards, plenty for node/worker splitting. (npy@128: use ~32.)
+
+# LoopCraft ships ground-truth pose in the .npy (x, altitude, z, yaw), so unlike convert_teco
+# there are no turn_deg / forward_step / height_* knobs: nothing is reckoned or estimated.
+
+# Parallel + resumable. Rerun the same command to
+# continue: present shards are skipped. num_workers/worker_id statically partition shards
+# for a SLURM array (worker k owns shards where s % num_workers == k); worker 0 writes
+# dataset.json.
+jobs: 1            # worker processes in the in-process pool (set to the CPU count)
+num_workers: 1     # total workers across a SLURM array; 1 = this process owns all shards
+worker_id: 0       # this worker's index in [0, num_workers)
+overwrite: false   # rebuild shards even if their .tar already exists
+verify: false      # on resume, re-open each present shard and check its sample count
+
+hydra:
+  run:
+    dir: ${output_dir}   # .hydra config + log land in the dataset dir
+  job:
+    chdir: false         # keep cwd at the project root so relative inputs resolve there

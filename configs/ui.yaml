@@ -1,0 +1,99 @@
+# mc-ui: generate retrieval episodes one at a time, look at them, keep the good ones.
+#
+# Hosts a live Minecraft instance in-process, so it must run under the headless wrapper:
+#   bash scripts/run_headless.sh -m minecraft_datagen.ui.app
+defaults:
+  - _self_
+
+out_dir: outputs/manual_data
+# Kept episodes are appended here. Bare %06d keys, matching mc-build-retrieval's layout, so
+# a hand-curated directory reads back through exactly the same loader.
+shard: train-000000.tar
+
+host: 127.0.0.1
+port: 8000
+
+view_px: 640
+max_px: 1600
+jpeg_quality: 85
+
+# The world box loaded around the walk for the 3-D preview, in blocks.
+margin: 24
+below: 14
+above: 30
+
+# Flag a walk whose return retraces worse than mc-build-retrieval would accept. Not a
+# gate -- mc-ui never refuses an episode -- just a warning in the statistics panel.
+max_retrace_err: 0.5
+# Ceiling on a hand-driven forward leg; frames stay in memory until the walk is finished.
+drive_max_frames: 1200
+
+# libx264 CRF of the kept leg videos: the collector's default (LoopCraft's is 23).
+video_crf: 15
+
+# Per-frame metric depth, ray-marched from the episode's own world save when it is kept.
+# Independent of env.include_depth below: that captures depth live and needs this repo's
+# patched Malmo jar, this reconstructs it afterwards from world.tar and needs only a GPU.
+# Live depth wins when both are available. Costs ~30 MB of float16 per 900-frame episode.
+depth:
+  render_on_keep: true
+  # Blocks of world loaded around the walk to march through; 96 covers Malmo's 90.5-block far
+  # plane (renderDistance 4).
+  margin: 96
+  # Vertical span of that box, framed on the walk to avoid marching through sky and bedrock.
+  above: 48
+  below: 8
+  # Intersect the real cross quads of flowers and grass, as the game's own depth pass does.
+  vegetation: true
+
+topdown_cell: 10
+# Blocks of context around the walk on the top-down map. The loaded world box is
+# deliberately wider (see margin) so the camera can fly out; the map does not need to be.
+map_margin: 10
+topdown_line_width: 0.3
+# Apex-to-rim distance of a pinned camera's frustum, in blocks. Small because the agent sees
+# 130 degrees: the rim is 2 * tan(65) = 4.3 times this across.
+frustum_size: 0.45
+# Overlay stroke in pixels, so it does not scale with the render size.
+line_width: 1.5
+
+# Fixed when the Minecraft instance launches: gym keys its registry on the spec name, so
+# changing any of these needs a restart.
+env:
+  resolution: 128
+  biomes: [6]
+  # Terrain windows per tick, needed for the live map while driving (the finished map is
+  # drawn from the captured world). Costs ~1.8x step time; set it to 0 if you never drive.
+  grid_radius: 16
+  canopy_up: 16
+  height_radius: 10
+  height_span: 8
+  # Live depth from the patched Malmo mod. Off by default: the `depth` section above
+  # reconstructs the same thing offline at keep time, without needing the patched jar.
+  include_depth: false
+  # On by default here, unlike the bulk collector, so kept episodes can be viewed afterwards.
+  keep_world: true
+  n_settle: 30
+
+# Defaults for the form; every one of these can be overridden per generate in the browser.
+trajectory:
+  n_forward: 101
+  n_turn: 21
+  # Sizes a generated leg. A hand-driven walk ignores it and retraces all of itself: its
+  # length is not known until you stop, and a return shorter than the walk ends partway back.
+  n_return: 101
+  turn_jump: true
+  turn_sign: 0
+  frame_lag: 1
+  policy:
+    prob_forward: 0.9
+    action_repeat: 5
+    max_consec_fwd: 50
+    turn_deg: 20.0
+
+hydra:
+  run:
+    dir: ${out_dir}
+  output_subdir: null
+  job:
+    chdir: false

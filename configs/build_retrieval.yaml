@@ -1,0 +1,97 @@
+# Minecraft there-and-back retrieval builder (TECO Minecraft recipe):
+#   bash scripts/run_headless.sh -m minecraft_datagen.cli.build_retrieval n_samples=4
+# Needs java 8 and a display (wrap in xvfb-run -a, or use scripts/run_headless.sh).
+
+# Exact episode structure (frames): forward N | rotation K | reverse M.
+# The forward leg is genuine TECO hop-policy physics with ground-truth poses read
+# from the simulator; the rotation is brake noops + real +-20 deg camera steps
+# summing to 180; the reverse leg replays the forward pose track backwards
+# (yaw+180) via per-tick absolute-movement commands, so it retraces exactly.
+n_forward: 101
+n_turn: 21
+n_return: 101      # must be <= n_forward (the replay has n_forward source poses)
+
+policy:
+  prob_forward: 0.9    # TECO collect.py defaults
+  action_repeat: 5
+  max_consec_fwd: 50
+  turn_deg: 20.0       # yaw per turn frame; also the rotation leg's spin rate
+
+env:
+  resolution: 128      # POV render size (TECO native)
+  biomes: [6]          # swampland, as in TECO's Minecraft setup
+  n_settle: 30         # unrecorded warmup noops after reset (spawn drop, chunk load)
+  grid_radius: 0       # 0 = off. >0 requests a (2r+1)^2 top-down block window each tick,
+                       # unioned into surface_block.npy. Walks span ~32 blocks at the
+                       # longest budget, so 16 covers one with margin.
+  canopy_up: 16        # blocks above the agent where the canopy grid starts scanning down
+                       # (the surface grid starts at the feet and misses trees overhead)
+  include_depth: false # per-frame metric z-depth; needs this repo's patched Malmo mod (see
+                       # scripts/install_minerl.sh); ~7 MB/episode at 128px float16.
+  # Copy the episode's Minecraft world save (level.dat + region/*.mca, ~1-3 MB) into
+  # the shard, so mc-orbit-ui can re-render it offline. Costs one extra world generation
+  # per episode.
+  keep_world: false
+  height_radius: 10    # 3-D grid for elevation: (2r+1)^2*(2span+1) cells. With grid_radius
+  height_span: 8       # on, the grids cost ~1.8x step time.
+
+# Per-pixel "did the forward leg already see this surface?" mask, so the turn and reverse
+# legs can be scored only where the agent has something to retrieve. Needs env.include_depth.
+# Occlusion is a z-buffer test against the reference frames' own depth -- no world model
+# ships with an episode -- so the tolerances are part of what the mask means.
+visibility:
+  enabled: false
+  abs_tol: 0.10        # blocks
+  rel_tol: 0.02        # fraction of range, covering float16 depth quantisation far away
+  chunk_elems: 16000000
+  device: null         # null = cuda when available (a GPU is much faster than CPU)
+
+# Id for the two frames no action produced: forward frame 0 (the settled view) and the
+# reverse leg's leading teleport. 0 is the init/noop code. This recipe's rotation block emits
+# noops of its own anyway (n_turn 21 > n_spin 9), so there is nothing to gain by relabelling.
+init_action_id: 0
+
+turn_jump: true        # hop during the 180-degree spin, as the hop policy's turns do
+turn_sign: 0           # 0 = random per episode, -1 = left, +1 = right
+frame_lag: 1           # command->render delay of the teleport replay, in ticks (mc-probe-env
+                       # measures it)
+
+n_samples: 10
+samples_per_shard: 32    # episodes per train-%06d.tar shard
+base_seed: 1000          # episode i seeds the policy stream with base_seed + i
+
+# Video storage per leg, mirroring convert_teco: "mp4" = H.264-encode the frames
+# (~compact, loader decodes), "npy" = raw uint8 at image_hw (zero-decode reads).
+image_format: mp4
+image_hw: null           # npy mode only: stored RGB resolution; null = native
+store_depth: true        # write {leg}.depth.npy. The seen mask is derived from depth, so
+                         # false keeps the mask and drops only the planes it came from.
+video_crf: 15            # mp4 mode only: libx264 CRF, 0 lossless to 51 worst (LoopCraft
+                         # uses 23)
+
+# Parallel, resumable local generation (same engine as convert_teco): any worker
+# can build any shard, present shards are skipped on rerun. Each pool process
+# owns one long-lived Minecraft instance (~2 GB RAM, ~2 min first launch), so
+# jobs is bounded by memory, not CPUs.
+jobs: 1            # worker processes in the in-process pool
+num_workers: 1     # total workers across a SLURM array
+worker_id: 0       # this worker's index in [0, num_workers)
+overwrite: false   # rebuild shards even if their .tar already exists
+verify: false      # on resume, re-open present shards and check sample counts
+
+# Episodes are re-rolled with a bumped seed offset when the rollout dies early
+# (mob/fall damage), the mean retrace error exceeds max_retrace_err in blocks
+# (the max is capped at 4x it; mid-hop gravity after a teleport makes single
+# frames spike), or the forward leg never gets
+# min_fwd_displacement blocks from its start (agent hopping against a tree).
+max_retries: 3
+max_retrace_err: 0.5
+min_fwd_displacement: 8.0
+
+local_dir: outputs/data/retrieval
+
+hydra:
+  run:
+    dir: ${local_dir}   # shards + dataset.json + hydra log land here
+  job:
+    chdir: false        # keep cwd at the project root so local_dir resolves there

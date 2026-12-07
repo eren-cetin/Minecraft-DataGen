@@ -1,0 +1,63 @@
+# LoopCraft-aligned there-and-back episodes that keep their world, for figures:
+#   bash scripts/run_headless.sh -m minecraft_datagen.cli.build_retrieval --config-name build_retrieval_loopcraft_world n_samples=4
+# Needs java 8 and a display; run_headless.sh wraps both.
+#
+# Same walks as build_retrieval_loopcraft.yaml (same policy, env spec and seeds), with the
+# world kept as world.tar (for mc-orbit-ui / mc-render-svg) and no seen mask. include_depth
+# stays true only so the env spec, and with it the walk, matches; depth is not stored.
+n_forward: 128
+n_turn: 18             # pure spin at turn_deg: n_brake = n_hold = 0, no noop frame
+n_return: ${n_forward}
+
+policy:
+  kind: loopwalk
+  action_repeat: 9
+  turn_deg: 10.0
+
+init_action_id: 1      # forward on frame 0 and the reverse leg's teleport, as in the eval set
+
+env:
+  resolution: 512
+  store_resolution: 256
+  biomes: [6]
+  n_settle: 30
+  grid_radius: 0
+  canopy_up: 16
+  height_radius: 10
+  height_span: 8
+  include_depth: true
+  keep_world: true
+
+visibility:
+  enabled: false
+
+turn_jump: true
+turn_sign: 0
+frame_lag: 1
+
+n_samples: 8
+samples_per_shard: 8     # a world save is ~1-3 MB, so a shard of 8 stays small without the mask
+base_seed: 7000          # same seeds as build_retrieval_loopcraft.yaml, so keys line up
+
+image_format: mp4
+image_hw: null
+store_depth: false
+video_crf: 23
+
+jobs: 1
+num_workers: 1
+worker_id: 0
+overwrite: false
+verify: false
+
+max_retries: 8
+max_retrace_err: 0.5
+min_fwd_displacement: 3.0
+
+local_dir: datasets/loopcraft-wds/retrieval-world/${n_forward}x256x256
+
+hydra:
+  run:
+    dir: ${local_dir}
+  job:
+    chdir: false

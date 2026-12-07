@@ -1,0 +1,20 @@
+# Pose/video alignment check: render [RGB | plucker moment | plucker direction] videos
+# from converted shards. Entry: uv run mc-verify-sample (or python -m minecraft_datagen.cli.verify_sample)
+#   uv run mc-verify-sample dataset_dir=/path/to/converted/train num_samples=4
+
+dataset_dir: ???         # dir holding shard-*.tar (converter output). Required.
+out_dir: ${dataset_dir}/verify_sample
+num_samples: 4           # episodes rendered (in shard order)
+fps: 8
+
+# Camera model for the ray build: vertical FoV in degrees (70 is Minecraft's default
+# setting; episodes collected with this repo's client render at 130, see render/camera.py)
+# and the player's eye height in blocks, which cancels under frame-0 normalization.
+fov_vertical_deg: 70.0
+eye_height: 1.62
+
+hydra:
+  run:
+    dir: ${out_dir}
+  job:
+    chdir: false

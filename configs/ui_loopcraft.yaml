@@ -1,0 +1,80 @@
+# mc-ui in LoopCraft's parameters: generate or hand-drive episodes in the distribution the
+# model trains on, look at them, keep the good ones -- with their world, so mc-orbit-ui can
+# render god-mode views and mc-render-svg can draw the map afterwards.
+#   bash scripts/run_headless.sh -m minecraft_datagen.ui.app --config-name ui_loopcraft
+#
+# Everything not about the walk is configs/ui.yaml's; the walk itself is
+# configs/build_retrieval_loopcraft.yaml's.
+defaults:
+  - _self_
+
+out_dir: outputs/manual_data_loopcraft
+shard: train-000000.tar
+
+host: 127.0.0.1
+port: 8000
+
+view_px: 640
+max_px: 1600
+jpeg_quality: 85
+
+margin: 24
+below: 14
+above: 30
+
+max_retrace_err: 0.5
+drive_max_frames: 1200
+
+# Depth is marched from the kept world at the stored resolution (the frames' own size), so
+# a 512-rendered, 256-stored walk gets 256 px depth.
+depth:
+  render_on_keep: true
+  margin: 96
+  above: 48
+  below: 8
+  vegetation: true
+
+# libx264 CRF of the kept leg videos. 23 is LoopCraft's (PyAV's libx264 default);
+# configs/ui.yaml uses 15.
+video_crf: 23
+
+topdown_cell: 10
+map_margin: 10
+topdown_line_width: 0.3
+frustum_size: 0.45
+line_width: 1.5
+
+env:
+  resolution: 512        # LoopCraft renders 512 ...
+  store_resolution: 256  # ... and box-reduces to 256; frames and live depth alike
+  biomes: [6]
+  # Live map while driving; the kept map is drawn from the world save. ~1.8x step time.
+  grid_radius: 16
+  canopy_up: 16
+  height_radius: 10
+  height_span: 8
+  include_depth: false
+  keep_world: true
+  n_settle: 30
+
+trajectory:
+  n_forward: 128
+  n_turn: 18             # 18 x 10 deg: a pure spin, no brake or hold frame
+  n_return: 128
+  turn_jump: true
+  turn_sign: 0
+  frame_lag: 1
+  init_action_id: 1      # frame 0 and the reverse leg's teleport labelled forward, not init
+  policy:
+    kind: loopwalk       # LoopCraft's bundle walk; prob_forward / max_consec_fwd are the
+    action_repeat: 9     # hop policy's and stay only because the form has fields for them
+    turn_deg: 10.0
+    prob_forward: 0.9
+    max_consec_fwd: 50
+
+hydra:
+  run:
+    dir: ${out_dir}
+  output_subdir: null
+  job:
+    chdir: false

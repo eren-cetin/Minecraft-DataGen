@@ -1,0 +1,6 @@
+[submodule "external/collect-minecraft"]
+	path = external/collect-minecraft
+	url = https://github.com/wilson1yan/collect-minecraft.git
+[submodule "external/loopcraft-datagen"]
+	path = external/loopcraft-datagen
+	url = https://github.com/eren-cetin/loopcraft-datagen.git

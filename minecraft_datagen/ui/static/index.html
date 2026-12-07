@@ -1,0 +1,696 @@
+<meta charset="utf-8" />
+<title>Minecraft Trajectory Studio</title>
+<style>
+  :root {
+    --bg: #12141a;
+    --panel: #1b1e26;
+    --edge: #2c313d;
+    --text: #dfe3ec;
+    --dim: #8b93a5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+  aside {
+    background: var(--panel);
+    border-right: 1px solid var(--edge);
+    padding: 14px;
+    overflow-y: auto;
+  }
+  main { padding: 16px; overflow: auto; }
+  h1 { font-size: 14px; margin: 0 0 12px; }
+  h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--dim); margin: 18px 0 8px; font-weight: 600;
+  }
+  label { display: block; margin: 8px 0 3px; color: var(--dim); font-size: 11px; }
+  input[type="number"], input[type="text"] {
+    width: 100%; background: #11131a; color: var(--text);
+    border: 1px solid var(--edge); border-radius: 5px; padding: 5px 7px; font: inherit;
+  }
+  button {
+    width: 100%; margin-top: 7px; padding: 8px 9px; border-radius: 5px;
+    border: 1px solid var(--edge); background: #232735; color: var(--text);
+    font: inherit; cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #2c3140; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.keep { background: #2b5f47; border-color: #38795a; }
+  button.discard { background: #5c2f33; border-color: #7a3d43; }
+  .row { display: flex; gap: 6px; }
+  .row > * { flex: 1; }
+  /* Fixed column widths keep the page stable between modes and bounded on any monitor:
+     512 + 280 + 280 + two 16 px gaps = 1104. */
+  .panes {
+    display: grid; grid-template-columns: 512px 280px 280px;
+    gap: 16px; align-items: start; justify-content: start;
+  }
+  .side { display: flex; flex-direction: column; gap: 16px; }
+  .pane {
+    background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 12px;
+  }
+  .pane h3 {
+    margin: 0 0 8px; font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--dim); font-weight: 600;
+  }
+  .pane img, .pane svg { max-width: 100%; display: block; image-rendering: pixelated; }
+  #topdown {
+    background: #fff; border-radius: 4px; padding: 6px;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  /* Scale to fit both axes so the legend stays visible without scrolling. */
+  #topdown svg {
+    max-width: 100%; max-height: 420px; width: auto; height: auto; display: block;
+  }
+  #agentView { width: 100%; max-width: 256px; image-rendering: pixelated; }
+
+  /* `!important` so id-level display rules cannot override hidden / empty images. */
+  [hidden] { display: none !important; }
+  img:not([src]) { display: none !important; }
+
+  /* Placeholders are sized to match what they stand in for, so nothing shifts when the
+     render arrives -- and starting a walk does not resize the World pane. */
+  #agentEmpty { height: 256px; display: grid; place-items: center; padding: 0; }
+  #worldEmpty { height: 512px; display: grid; place-items: center; padding: 0; }
+  /* The browser's native image drag (a ghost thumbnail and a drop cursor) fires before
+     any pointer handler and hijacks the gesture, so it is turned off on the render.
+     user-select stops a drag that leaves the image selecting the page behind it. */
+  #orbit {
+    cursor: grab; touch-action: none; width: 100%;
+    /* Never wider than it is rendered: stretching a 512 px render past its own resolution
+       only makes it blocky. Keep this in step with WORLD_PX in the script below. */
+    max-width: 512px;
+    user-select: none; -webkit-user-select: none; -webkit-user-drag: none;
+  }
+  #orbit.dragging { cursor: grabbing; }
+  #stats {
+    display: grid; grid-template-columns: auto 1fr; gap: 3px 12px;
+    font-size: 12px; font-variant-numeric: tabular-nums;
+  }
+  #stats dt { color: var(--dim); }
+  #stats dd { margin: 0; }
+  #status { margin-top: 10px; color: var(--dim); font-size: 11px; word-break: break-all; }
+  .hint { color: #616a7d; font-size: 10px; margin-top: 10px; line-height: 1.5; }
+  .empty { color: var(--dim); padding: 40px 0; text-align: center; }
+  .keys { color: var(--dim); font-size: 10px; margin: 6px 0 2px; line-height: 1.6; }
+  .keys b {
+    color: var(--text); background: #11131a; border: 1px solid var(--edge);
+    border-radius: 3px; padding: 0 4px;
+  }
+  .check { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--dim); }
+  .check input { width: auto; }
+  .check label { margin: 0; }
+</style>
+
+<aside>
+  <h1>Trajectory Studio</h1>
+
+  <h2>Episode</h2>
+  <label for="seed">Seed</label>
+  <input type="number" id="seed" value="1000" />
+  <div class="row">
+    <div><label for="nFwd">Forward</label><input type="number" id="nFwd" min="1" /></div>
+    <div><label for="nTurn">Turn</label><input type="number" id="nTurn" min="1" /></div>
+    <div><label for="nRet">Return</label><input type="number" id="nRet" min="1" /></div>
+  </div>
+
+  <h2>Policy</h2>
+  <div class="row">
+    <div><label for="probFwd">P(forward)</label><input type="number" id="probFwd" step="0.05" min="0" max="1" /></div>
+    <div><label for="repeat">Repeat</label><input type="number" id="repeat" min="1" /></div>
+  </div>
+  <div class="row">
+    <div><label for="maxFwd">Max consec.</label><input type="number" id="maxFwd" min="1" /></div>
+    <div><label for="turnDeg">Turn deg</label><input type="number" id="turnDeg" step="1" /></div>
+  </div>
+
+  <button id="generate">Generate</button>
+  <button id="reroll">Generate (next seed)</button>
+  <button id="drive">Drive manually</button>
+
+  <div id="walkBox" hidden>
+    <h2>Walk</h2>
+    <div id="walkCount" class="hint" style="margin: 0"></div>
+    <div class="keys">
+      <b>W</b> forward &middot; <b>A</b>/<b>&larr;</b> left &middot;
+      <b>D</b>/<b>&rarr;</b> right &middot; <b>S</b> stand
+    </div>
+    <div class="hint" style="margin-top: 4px">
+      finishing turns around and retraces the whole walk back to the start
+    </div>
+    <button id="finishWalk" class="keep">Finish walk</button>
+    <button id="cancelWalk" class="discard">Cancel walk</button>
+  </div>
+
+  <h2>Decision</h2>
+  <button id="keep" class="keep" disabled>Keep &rarr; shard</button>
+  <button id="discard" class="discard" disabled>Discard</button>
+  <div id="status"></div>
+  <div class="hint">
+    The forward leg is a stochastic hop policy, so the seed is the only steering there is:
+    generate, look, keep or reroll.
+  </div>
+</aside>
+
+<main>
+  <div class="panes">
+    <div class="pane">
+      <h3>World</h3>
+      <img id="orbit" alt="elevated view of the captured world" />
+      <div id="worldEmpty" class="empty">nothing generated yet</div>
+      <div id="orbitControls">
+        <div class="check" style="margin-top: 6px">
+          <input type="checkbox" id="vegetation" checked />
+          <label for="vegetation">Detailed vegetation</label>
+        </div>
+        <div class="hint">drag to orbit &middot; wheel to zoom</div>
+      </div>
+    </div>
+    <div class="pane">
+      <h3 id="agentTitle">Agent view</h3>
+      <img id="agentView" alt="the agent's view" />
+      <div id="agentEmpty" class="empty">nothing generated yet</div>
+      <div id="frameRow">
+        <label for="frame">Frame <span id="frameOut"></span></label>
+        <input type="range" id="frame" min="0" max="0" value="0" style="width: 100%" />
+      </div>
+      <div id="liveHint" class="hint" hidden>
+        hold a key to walk &middot; the world is captured when the walk is finished
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="pane">
+        <h3>Top-down</h3>
+        <div id="topdown"><div class="empty">nothing generated yet</div></div>
+      </div>
+      <div class="pane">
+        <h3>Statistics</h3>
+        <dl id="stats"><div class="empty">nothing generated yet</div></dl>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let CFG = {};
+  // 512 px keeps the JPEG small over a tunnel at no render-time cost (the march is
+  // kernel-launch bound at these sizes).
+  const WORLD_PX = 512;
+  let pending = null;
+  let view = null;
+  let nFrames = 0;
+
+  function setBusy(on, msg) {
+    for (const id of ["generate", "reroll"]) $(id).disabled = on;
+    $("keep").disabled = on || !pending;
+    $("discard").disabled = on || !pending;
+    if (msg !== undefined) $("status").textContent = msg;
+  }
+
+  // ---------------------------------------------------------------- generate
+  async function generate(seed) {
+    // The server abandons any walk in progress -- both own the env -- so the page must
+    // leave drive mode too rather than keep showing a live view that no longer steps.
+    if (driving) {
+      driving = null;
+      setDriveMode(false);
+    }
+    setBusy(true, "generating… (a rollout plus the world flush takes a while)");
+    const body = {
+      seed: seed,
+      n_forward: +$("nFwd").value,
+      n_turn: +$("nTurn").value,
+      n_return: +$("nRet").value,
+      prob_forward: +$("probFwd").value,
+      action_repeat: +$("repeat").value,
+      max_consec_fwd: +$("maxFwd").value,
+      turn_deg: +$("turnDeg").value,
+    };
+    try {
+      const r = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        pending = null;
+        setBusy(false, d.detail || "generate failed");
+        return;
+      }
+      pending = d;
+      nFrames = d.n_frames;
+      $("seed").value = d.seed;
+      showStats(d);
+      $("frame").max = Math.max(0, nFrames - 1);
+      $("frame").value = 0;
+      showFrame(0);
+      $("topdown").innerHTML = '<div class="empty">loading world…</div>';
+      // Both of these need the world unpacked, so they come after the rollout rather than
+      // with it: the map is drawn from the world, not from the terrain grids.
+      await resetOrbit();
+      await loadTopdown();
+      setBusy(false, "");
+    } catch (err) {
+      setBusy(false, String(err));
+    }
+  }
+
+  function showStats(d) {
+    // Flagged, not gated: mc-build-retrieval would re-roll such an episode (usually a steep
+    // descent, where gravity acts within the teleport tick).
+    const loose = CFG.max_retrace_err && d.retrace_err > CFG.max_retrace_err;
+    const retrace =
+      `${d.retrace_err} max / ${d.retrace_err_mean} mean` +
+      (loose ? ` <b style="color:#ffb454">above ${CFG.max_retrace_err}</b>` : "");
+    const rows = [
+      ["seed", d.seed],
+      ["frames", `${d.n_frames} (${d.legs.map((l) => l.stop - l.start).join(" + ")})`],
+      ["fwd displacement", `${d.fwd_displacement} blocks`],
+      ["retrace err", retrace],
+      ["world", d.has_world ? `${d.world_mb} MB` : "not captured"],
+    ];
+    $("stats").innerHTML = rows
+      .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+      .join("");
+  }
+
+  async function loadTopdown() {
+    const r = await fetch("/api/topdown");
+    if (r.ok) {
+      $("topdown").innerHTML = (await r.json()).svg;
+    } else {
+      const d = await r.json();
+      $("topdown").innerHTML =
+        '<div class="empty">' + (d.detail || "no map") + "</div>";
+    }
+  }
+
+  // ---------------------------------------------------------------- driving
+  // Hold to walk: key down sets the held action and starts a pump; the pump keeps stepping
+  // until the key comes up. One request in flight at a time -- each step is a Minecraft tick
+  // and a round trip, so queueing them would run the agent on long after the key was let go.
+  // Live frames are 128 px native; 256 is a clean 2x nearest upscale and keeps each
+  // held-key round trip small.
+  const LIVE_PX = 256;
+
+  // How often the map is redrawn while a key is held. Each redraw re-fuses the whole terrain
+  // and rebuilds an SVG that grows with the walk, so doing it per step would spend
+  // more time drawing the walk than walking it. Released keys always force one.
+  const MAP_EVERY_MS = 1200;
+
+  let driving = null;
+  let held = null;
+  let driveBusy = false;
+  let mapBusy = false;
+  let mapAt = 0;
+
+  const DRIVE_KEYS = {
+    w: "forward",
+    a: "left",
+    s: "noop",
+    d: "right",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+  };
+
+  function driveAction(key) {
+    return DRIVE_KEYS[key.length === 1 ? key.toLowerCase() : key];
+  }
+
+  function setWorldEmpty(reason) {
+    // `reason` null means a render is up; anything else is shown in place of it.
+    $("worldEmpty").hidden = reason === null;
+    if (reason !== null) $("worldEmpty").textContent = reason;
+  }
+
+  function setDriveMode(on) {
+    $("walkBox").hidden = !on;
+    // One Agent view pane, two sources: recorded frames to scrub after an episode exists,
+    // live frames while one is being walked. The slider goes away with the recording,
+    // since there is nothing to scrub yet.
+    $("frameRow").hidden = on;
+    $("liveHint").hidden = !on;
+    $("agentTitle").textContent = on ? "Agent view (walking)" : "Agent view";
+    // There is no world to render until the walk is finished, so that pane says so.
+    $("orbit").hidden = on;
+    $("orbitControls").hidden = on;
+    setWorldEmpty(on ? "no world until the walk is finished" : "nothing generated yet");
+    for (const id of ["generate", "reroll", "drive"]) $(id).disabled = on;
+    if (!on) held = null;
+  }
+
+  function showLive(r) {
+    return r.blob().then((blob) => {
+      setAgentImage(blob);
+      const n = parseInt(r.headers.get("X-Frames"), 10);
+      driving.n_frames = n;
+      $("walkCount").textContent = `${n} frame(s) walked  ·  ${r.headers.get("X-Pose")}`;
+    });
+  }
+
+  async function refreshDriveMap(force) {
+    if (!driving || mapBusy) return;
+    const now = performance.now();
+    if (!force && now - mapAt < MAP_EVERY_MS) return;
+    mapBusy = true;
+    mapAt = now;
+    try {
+      const r = await fetch("/api/drive/topdown");
+      if (!r.ok) return;
+      const d = await r.json();
+      $("topdown").innerHTML = d.svg;
+      if (!d.terrain) {
+        // No terrain grids means a bare line on a blank map -- worth saying why.
+        $("topdown").insertAdjacentHTML(
+          "beforeend",
+          '<div class="hint">no terrain: set env.grid_radius in configs/ui.yaml</div>'
+        );
+      }
+    } finally {
+      mapBusy = false;
+    }
+  }
+
+  async function drivePump() {
+    if (driveBusy || !held || !driving) return;
+    driveBusy = true;
+    try {
+      while (held && driving) {
+        const r = await fetch("/api/drive/step", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: held, px: LIVE_PX }),
+        });
+        if (!r.ok) {
+          held = null;
+          const d = await r.json();
+          $("status").textContent = d.detail || "step failed";
+          break;
+        }
+        await showLive(r);
+        refreshDriveMap(false);
+      }
+    } finally {
+      driveBusy = false;
+      // The throttle will have skipped the last few steps; catch the map up now that the
+      // agent has stopped.
+      refreshDriveMap(true);
+    }
+  }
+
+  $("drive").onclick = async () => {
+    setBusy(true, "opening a world to walk in…");
+    try {
+      const r = await fetch("/api/drive/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          // No n_forward: a driven leg is however long it is driven. No n_return either --
+          // omitting it retraces the whole walk, which is what brings the agent back to
+          // where it set off. The form's Return box sizes a generated leg only.
+          seed: +$("seed").value,
+          n_turn: +$("nTurn").value,
+          turn_deg: +$("turnDeg").value,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) {
+        setBusy(false, d.detail || "could not start");
+        return;
+      }
+      driving = d;
+      pending = null;
+      $("topdown").innerHTML = '<div class="empty">walking…</div>';
+      $("stats").innerHTML = '<div class="empty">walking…</div>';
+      clearAgentImage();
+      setBusy(false, "");
+      setDriveMode(true);
+      await showLive(await fetch(`/api/drive/view?px=${LIVE_PX}`));
+      await refreshDriveMap(true);
+    } catch (err) {
+      setBusy(false, String(err));
+    }
+  };
+
+  $("finishWalk").onclick = async () => {
+    held = null;
+    setDriveMode(false);
+    setBusy(true, "turning and retracing the walk…");
+    const r = await fetch("/api/drive/finish", { method: "POST" });
+    const d = await r.json();
+    driving = null;
+    if (!r.ok) {
+      setBusy(false, d.detail || "could not finish");
+      return;
+    }
+    pending = d;
+    nFrames = d.n_frames;
+    showStats(d);
+    $("frame").max = Math.max(0, nFrames - 1);
+    $("frame").value = 0;
+    showFrame(0);
+    $("topdown").innerHTML = '<div class="empty">loading world…</div>';
+    await resetOrbit();
+    await loadTopdown();
+    setBusy(false, "");
+  };
+
+  $("cancelWalk").onclick = async () => {
+    held = null;
+    await fetch("/api/drive/cancel", { method: "POST" });
+    driving = null;
+    setDriveMode(false);
+    $("topdown").innerHTML = '<div class="empty">walk cancelled</div>';
+    $("stats").innerHTML = '<div class="empty">walk cancelled</div>';
+    setBusy(false, "walk cancelled");
+  };
+
+  window.addEventListener("keydown", (e) => {
+    if (!driving) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const action = driveAction(e.key);
+    if (!action) return;
+    e.preventDefault();
+    // The pump supplies the repetition; the OS auto-repeat would stack a second stream on it.
+    if (e.repeat) return;
+    held = action;
+    drivePump();
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (driveAction(e.key)) held = null;
+  });
+
+  // A keyup that never arrives -- alt-tab, a lost focus -- would otherwise keep walking.
+  window.addEventListener("blur", () => {
+    held = null;
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) held = null;
+  });
+
+  $("generate").onclick = () => generate(+$("seed").value);
+  $("reroll").onclick = () => generate(+$("seed").value + 1);
+
+  // ---------------------------------------------------------------- frames
+  // One image element for both recorded and live frames; the source is a caption.
+  let agentUrl = null;
+
+  function setAgentImage(blob) {
+    const url = URL.createObjectURL(blob);
+    $("agentView").src = url;
+    $("agentEmpty").hidden = true;
+    if (agentUrl) URL.revokeObjectURL(agentUrl);
+    agentUrl = url;
+  }
+
+  function clearAgentImage() {
+    $("agentView").removeAttribute("src");
+    $("agentEmpty").hidden = false;
+    if (agentUrl) URL.revokeObjectURL(agentUrl);
+    agentUrl = null;
+  }
+
+  async function showFrame(i) {
+    $("frameOut").textContent = nFrames ? `${i} / ${nFrames - 1}` : "";
+    if (!pending) return;
+    const r = await fetch("/api/frame", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ frame: i, px: 224 }),
+    });
+    if (!r.ok) return;
+    setAgentImage(await r.blob());
+  }
+
+  $("vegetation").addEventListener("change", () => requestOrbit());
+
+  $("frame").addEventListener("input", (e) => {
+    const i = parseInt(e.target.value, 10);
+    showFrame(i);
+    requestOrbit(i);
+  });
+
+  // ---------------------------------------------------------------- orbit preview
+  // Same one-in-flight, latest-wins guard the viewer uses; a drag would otherwise queue
+  // one render per pointermove event.
+  let orbitBusy = false;
+  let orbitDirty = false;
+  let orbitUrl = null;
+  let orbitFrame = 0;
+
+  function requestOrbit(frame) {
+    if (frame !== undefined) orbitFrame = frame;
+    orbitDirty = true;
+    pumpOrbit();
+  }
+
+  async function pumpOrbit() {
+    if (orbitBusy || !orbitDirty || !view || !pending) return;
+    orbitBusy = true;
+    orbitDirty = false;
+    try {
+      const r = await fetch("/api/orbit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          view,
+          px: WORLD_PX,
+          frame: orbitFrame,
+          show_path: true,
+          show_current: true,
+          vegetation: $("vegetation").checked,
+        }),
+      });
+      if (r.ok) {
+        const url = URL.createObjectURL(await r.blob());
+        $("orbit").src = url;
+        setWorldEmpty(null);
+        if (orbitUrl) URL.revokeObjectURL(orbitUrl);
+        orbitUrl = url;
+      } else {
+        const d = await r.json();
+        $("status").textContent = d.detail || "orbit render failed";
+        view = null; // no world to draw; stop retrying on every drag
+      }
+    } finally {
+      orbitBusy = false;
+      if (orbitDirty) pumpOrbit();
+    }
+  }
+
+  async function resetOrbit() {
+    const r = await fetch("/api/orbit/default", { method: "POST" });
+    if (!r.ok) {
+      view = null;
+      $("orbit").removeAttribute("src");
+      setWorldEmpty("no world for this episode");
+      return;
+    }
+    const d = await r.json();
+    view = Object.assign({}, d.view, { lookat: d.view.lookat.slice() });
+    requestOrbit(0);
+  }
+
+  const orbit = $("orbit");
+  let drag = null;
+  orbit.addEventListener("dragstart", (e) => e.preventDefault());
+  orbit.addEventListener("pointerdown", (e) => {
+    if (!view) return;
+    e.preventDefault();
+    drag = { x: e.clientX, y: e.clientY, az: view.azimuth, el: view.elevation };
+    orbit.setPointerCapture(e.pointerId);
+    orbit.classList.add("dragging");
+  });
+  orbit.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    view.azimuth = (((drag.az + (e.clientX - drag.x) * 0.4) % 360) + 360) % 360;
+    view.elevation = Math.max(-89, Math.min(-3, drag.el + (e.clientY - drag.y) * 0.3));
+    requestOrbit();
+  });
+  for (const ev of ["pointerup", "pointercancel"]) {
+    orbit.addEventListener(ev, () => {
+      drag = null;
+      orbit.classList.remove("dragging");
+    });
+  }
+  orbit.addEventListener(
+    "wheel",
+    (e) => {
+      if (!view) return;
+      e.preventDefault();
+      view.distance = Math.max(3, Math.min(600, view.distance * (e.deltaY > 0 ? 1.08 : 0.926)));
+      requestOrbit();
+    },
+    { passive: false }
+  );
+
+  // ---------------------------------------------------------------- keep / discard
+  // What the keep response says about the depth track, in a few words. Worth surfacing:
+  // depth is ray-marched at keep time, so it is the one part of writing a sample that takes
+  // noticeable wall-clock, and a silently missing depth track is easy not to notice.
+  function depthNote(d) {
+    if (!d) return "";
+    if (d.source === "voxel_render") return `, depth marched in ${d.seconds}s (${d.mb} MB)`;
+    if (d.source) return `, depth from ${d.source}`;
+    return d.reason ? `, no depth (${d.reason})` : "";
+  }
+
+  $("keep").onclick = async () => {
+    setBusy(true, CFG.depth && CFG.depth.render_on_keep ? "writing… (marching depth)" : "writing…");
+    const r = await fetch("/api/keep", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const d = await r.json();
+    pending = null;
+    view = null;
+    setBusy(
+      false,
+      r.ok ? `kept as ${d.key} → ${d.shard} (${d.n} total)${depthNote(d.depth)}` : d.detail
+    );
+    // Advance the seed so the next generate is a different world by default.
+    $("seed").value = +$("seed").value + 1;
+  };
+
+  $("discard").onclick = async () => {
+    await fetch("/api/discard", { method: "POST" });
+    pending = null;
+    view = null;
+    $("topdown").innerHTML = '<div class="empty">discarded</div>';
+    $("stats").innerHTML = '<div class="empty">discarded</div>';
+    clearAgentImage();
+    $("orbit").removeAttribute("src");
+    setWorldEmpty("discarded");
+    setBusy(false, "discarded");
+    $("seed").value = +$("seed").value + 1;
+  };
+
+  // ---------------------------------------------------------------- boot
+  (async () => {
+    CFG = await (await fetch("/api/config")).json();
+    const t = CFG.trajectory;
+    $("nFwd").value = t.n_forward;
+    $("nTurn").value = t.n_turn;
+    $("nRet").value = t.n_return;
+    $("probFwd").value = t.policy.prob_forward;
+    $("repeat").value = t.policy.action_repeat;
+    $("maxFwd").value = t.policy.max_consec_fwd;
+    $("turnDeg").value = t.policy.turn_deg;
+    $("status").textContent = `writing to ${CFG.out_dir}/${CFG.shard}`;
+  })();
+</script>

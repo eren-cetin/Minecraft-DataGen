@@ -1,0 +1,88 @@
+[project]
+name = "minecraft-datagen"
+version = "0.1.0"
+description = "Minecraft datasets for SMART: convert the TECO release and collect there-and-back retrieval episodes with MineRL, in the MemoryMaze-DataGen shard layout."
+readme = "README.md"
+# MineRL 0.4.4 needs gym 0.19, which caps Python at 3.9.
+requires-python = ">=3.9,<3.10"
+# Install with scripts/install_minerl.sh, not `uv sync` (see [tool.uv] below).
+dependencies = [
+    "minerl==0.4.4",
+    "gym==0.19.0",
+    "numpy==1.23.5",
+    "torch==2.7.0",
+    # Video decode/encode (mp4 episodes and legs) / image handling.
+    "imageio==2.31.1",
+    "imageio-ffmpeg==0.4.9",
+    "pillow==11.3.0",
+    # Plucker-ray visualization colormaps (render.plucker / mc-verify-sample).
+    "matplotlib==3.9.4",
+    # WebDataset shards (braceexpand is used by SMART's loader, not by this package).
+    "webdataset==0.2.86",
+    "braceexpand==0.1.7",
+    "hydra-core==1.3.2",
+    # Browser apps (mc-ui, mc-orbit-ui). Installed (pinned) by scripts/install_minerl.sh.
+    "fastapi",
+    "uvicorn",
+]
+
+[project.scripts]
+lint = "minecraft_datagen.tools.lint:main"   # .venv/bin/lint  ->  ruff check --fix + ruff format
+mc-convert-teco = "minecraft_datagen.cli.convert_teco:main"
+mc-verify-sample = "minecraft_datagen.cli.verify_sample:main"
+mc-build-retrieval = "minecraft_datagen.cli.build_retrieval:main"
+mc-build-revisit = "minecraft_datagen.cli.build_revisit:main"
+mc-probe-env = "minecraft_datagen.cli.probe_env:main"
+mc-render-svg = "minecraft_datagen.cli.render_topdown_svg:main"
+mc-render-views = "minecraft_datagen.cli.render_views:main"
+mc-ui = "minecraft_datagen.ui.app:run"
+mc-orbit-ui = "minecraft_datagen.ui.orbit_app:run"
+
+[tool.uv]
+# uv cannot build gym 0.19, so it must not manage this environment: `uv sync` fails, and
+# with managed = false `uv run <cmd>` uses the .venv that scripts/install_minerl.sh built.
+managed = false
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["minecraft_datagen"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"minecraft_datagen/env/sound_events.txt" = "minecraft_datagen/env/sound_events.txt"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.20",
+    "pytest>=8.4.2",
+    # fastapi.testclient needs it.
+    "httpx>=0.28",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+src = ["."]
+extend-exclude = ["outputs"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes (unused imports/vars, etc.)
+    "I",   # isort (import ordering)
+    "D",   # pydocstyle (docstrings)
+]
+ignore = [
+    "E731",  # allow small assigned lambdas
+    "D107",  # __init__ documented in the class docstring, not on __init__
+    "D105",  # magic methods need no docstring
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["minecraft_datagen"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
